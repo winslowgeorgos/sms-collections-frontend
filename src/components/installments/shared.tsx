@@ -118,6 +118,7 @@ export interface Installment {
   monthly_repaid_amount: number;
   /** Config for static_monthly_pr_bucket (falls back to the live bucket until the static one is captured). */
   pr_bucket_config: PRBucketConfigInfo | null;
+  month_start_balance: string | null;
 }
 
 export interface InstallmentSummary {
@@ -743,6 +744,17 @@ export function getInstallmentColumns({
           },
         ]
       : []),
+
+         {
+      id: 'month_start_balance',
+      label: 'Month Start Balance',
+      accessor: (row: Installment) => parseFloat(row.month_start_balance || '0'),
+      Cell: (_value: number, row: Installment) => (
+        <span className="text-sm font-medium text-right block">{formatCurrencyCompact(row.month_start_balance)}</span>
+      ),
+      width: 120,
+      sortable: true,
+    },
 
     // --- PR figures (each gated by its own permission) -------------------------
     ...(canViewTarget
