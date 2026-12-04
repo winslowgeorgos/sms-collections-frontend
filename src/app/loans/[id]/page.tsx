@@ -18,6 +18,8 @@ import InstallmentBreakdownTable from '@/components/loans/InstallmentTable';
 import CreateCallLogModal from '@/components/call_logs/CreateCallLogModal';
 import AddPaymentReminderModal from '@/components/call_logs/AddPaymentReminderModal';
 import SendSMSModal from '@/components/loans/SendSMSModal';
+import CallOptionsModal from '@/components/telephony/CallOptionsModal';
+import { CALL_LOGGED_EVENT } from '@/components/telephony/TelephonyProvider';
 import type { CarInfo } from '@/types';
 
 // ============ VEHICLE INFORMATION ============
@@ -322,6 +324,8 @@ export default function LoanDetailsPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<'installments' | 'calls' | 'sms' | 'assignments'>('installments');
   const [isCreateCallModalOpen, setIsCreateCallModalOpen] = useState(false);
+  // "Call Log" chooser: dial via TelVoIP, or record a call log only
+  const [isCallOptionsOpen, setIsCallOptionsOpen] = useState(false);
   const [isReminderModalOpen, setIsReminderModalOpen] = useState(false);
   const [callLogsData, setCallLogsData] = useState<CallLogsResponse | null>(null);
   const [selectedInstallment, setSelectedInstallment] = useState<Installment | null>(null);
@@ -405,7 +409,7 @@ export default function LoanDetailsPage() {
   };
 
   const handleLogCall = () => {
-    setIsCreateCallModalOpen(true);
+    setIsCallOptionsOpen(true);
   };
 
   const handleCallLogSuccess = () => {
@@ -418,6 +422,19 @@ export default function LoanDetailsPage() {
   const handleSMSSent = () => {
     fetchLoanDetails();
   };
+
+  // A call placed from the dialer was logged (the wrap-up popup lives in the global
+  // TelephonyProvider) -- refresh this page if it was for this loan.
+  useEffect(() => {
+    const onCallLogged = (e: Event) => {
+      const loggedLoanId = (e as CustomEvent<{ loanId?: string }>).detail?.loanId;
+      if (loggedLoanId && loggedLoanId === loanDetails?.main_loan.loan_id) {
+        handleCallLogSuccess();
+      }
+    };
+    window.addEventListener(CALL_LOGGED_EVENT, onCallLogged);
+    return () => window.removeEventListener(CALL_LOGGED_EVENT, onCallLogged);
+  });
 
   // Due date handlers
   const handleAddDueDate = () => {
@@ -1279,6 +1296,15 @@ export default function LoanDetailsPage() {
       </Card>
 
       {/* Modals */}
+      <CallOptionsModal
+        isOpen={isCallOptionsOpen}
+        onClose={() => setIsCallOptionsOpen(false)}
+        onRecordOnly={() => setIsCreateCallModalOpen(true)}
+        loan={main_loan}
+        installments={installments}
+        defaultInstallmentId={current_month_installment?.id}
+      />
+
       <CreateCallLogModal
         isOpen={isCreateCallModalOpen}
         onClose={() => setIsCreateCallModalOpen(false)}

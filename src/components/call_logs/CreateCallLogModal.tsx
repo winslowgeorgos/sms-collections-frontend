@@ -8,6 +8,8 @@ import { apiClient } from '@/lib/api';
 import { LoanDetails } from '@/app/loans/[id]/page';
 import AddPaymentReminderModal from './AddPaymentReminderModal';
 import SendSMSModal from '@/components/loans/SendSMSModal';
+import { PhoneCall } from 'lucide-react';
+import { formatSeconds, type DialerCall } from '@/types/telephony';
 
 interface CreateCallLogModalProps {
   isOpen: boolean;
@@ -16,7 +18,26 @@ interface CreateCallLogModalProps {
   prefillLoanId?: string;
   prefillInstallmentId?: string;
   fullLoanDetails?: LoanDetails['main_loan'];
+  /** Set when opened from the dialer's wrap-up: the call's details are auto-filled and locked. */
+  dialerCall?: DialerCall | null;
 }
+
+/** ISO timestamp -> value for <input type="datetime-local"> in the browser's local time. */
+const toLocalInput = (iso?: string | null): string => {
+  const d = iso ? new Date(iso) : new Date();
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+};
+
+const STATUS_STYLES: Record<string, string> = {
+  answered: 'bg-green-100 text-green-800',
+  no_answer: 'bg-yellow-100 text-yellow-800',
+  busy: 'bg-orange-100 text-orange-800',
+  rejected: 'bg-red-100 text-red-800',
+  failed: 'bg-red-100 text-red-800',
+  cancelled: 'bg-gray-100 text-gray-700',
+  initiated: 'bg-blue-100 text-blue-800',
+};
 
 const OUTCOME_OPTIONS = [
   { value: 'contacted', label: 'Customer Contacted' },
@@ -50,16 +71,20 @@ export default function CreateCallLogModal({
   onSuccess, 
   prefillLoanId,
   prefillInstallmentId,
-  fullLoanDetails
+  fullLoanDetails,
+  dialerCall = null,
 }: CreateCallLogModalProps) {
+  const fromDialer = !!dialerCall;
   const [formData, setFormData] = useState({
     main_loan: prefillLoanId || '',
     installment: prefillInstallmentId || '',
-    call_time: new Date().toISOString().slice(0, 16),
-    duration_seconds: 60,
-    phone_number_used: fullLoanDetails?.phone_number || '',
+    call_time: fromDialer
+      ? toLocalInput(dialerCall?.answered_at || dialerCall?.initiated_at)
+      : new Date().toISOString().slice(0, 16),
+    duration_seconds: fromDialer ? (dialerCall?.duration_seconds ?? 0) : 60,
+    phone_number_used: dialerCall?.phone_number || fullLoanDetails?.phone_number || '',
     contact_person: fullLoanDetails?.customer_name || '',
-    outcome: '',
+    outcome: dialerCall?.suggested_outcome || '',
     notes: '',
     customer_attitude: '',
     follow_up_required: false,
@@ -121,7 +146,9 @@ export default function CreateCallLogModal({
     if (!formData.call_time) {
       newErrors.call_time = 'Call time is required';
     }
-    if (!formData.duration_seconds || formData.duration_seconds < 0) {
+    if (fromDialer) {
+      // Duration comes from the dialer (0 is valid for unanswered calls)
+    } else if (!formData.duration_seconds || formData.duration_seconds < 0) {
       newErrors.duration_seconds = 'Valid duration is required';
     }
     if (!formData.outcome) {
@@ -159,6 +186,9 @@ export default function CreateCallLogModal({
         customer_attitude: formData.customer_attitude || undefined,
         follow_up_required: formData.follow_up_required,
         follow_up_date: formData.follow_up_date ? new Date(formData.follow_up_date).toISOString() : null,
+        // Links this log to the dialer call; the backend then takes officer, number,
+        // time and duration from the call itself.
+        dialer_call: dialerCall?.id || undefined,
       });
       
       const createdCallLog = response.data;
@@ -237,11 +267,13 @@ export default function CreateCallLogModal({
     setFormData({
       main_loan: prefillLoanId || '',
       installment: prefillInstallmentId || '',
-      call_time: new Date().toISOString().slice(0, 16),
-      duration_seconds: 60,
-      phone_number_used: fullLoanDetails?.phone_number || '',
+      call_time: fromDialer
+        ? toLocalInput(dialerCall?.answered_at || dialerCall?.initiated_at)
+        : new Date().toISOString().slice(0, 16),
+      duration_seconds: fromDialer ? (dialerCall?.duration_seconds ?? 0) : 60,
+      phone_number_used: dialerCall?.phone_number || fullLoanDetails?.phone_number || '',
       contact_person: fullLoanDetails?.customer_name || '',
-      outcome: '',
+      outcome: dialerCall?.suggested_outcome || '',
       notes: '',
       customer_attitude: '',
       follow_up_required: false,
@@ -272,11 +304,36 @@ export default function CreateCallLogModal({
       <Modal
         isOpen={isOpen && !showPaymentReminder && !showSMSModal}
         onClose={handleCloseAll}
-        title="Log New Call"
+        title={fromDialer ? 'Record Call Log' : 'Log New Call'}
         size="lg"
         isLoading={isSubmitting}
       >
         <form onSubmit={handleSubmit} className="space-y-4">
+          {dialerCall && (
+            <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-4">
+              <div className="mb-2 flex items-center justify-between">
+                <p className="flex items-center gap-2 text-sm font-semibold text-emerald-900">
+                  <PhoneCall className="h-4 w-4" /> {dialerCall.direction === 'in' ? 'Received call' : 'Outgoing call'} captured by the dialer
+                </p>
+                <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${STATUS_STYLES[dialerCall.status] || 'bg-gray-100 text-gray-700'}`}>
+                  {dialerCall.status_display}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-x-6 gap-y-1 text-sm text-emerald-900 md:grid-cols-3">
+                <p><span className="font-medium">Number:</span> {dialerCall.phone_number}</p>
+                <p><span className="font-medium">Talk time:</span> {formatSeconds(dialerCall.duration_seconds)}</p>
+                <p><span className="font-medium">Ring time:</span> {formatSeconds(dialerCall.ring_seconds)}</p>
+                <p><span className="font-medium">{dialerCall.direction === 'in' ? 'Received:' : 'Started:'}</span> {new Date(dialerCall.initiated_at).toLocaleString()}</p>
+                {dialerCall.direction === 'out' && (
+                  <p><span className="font-medium">Installment:</span> {dialerCall.installment_number ? `#${dialerCall.installment_number}` : '—'}</p>
+                )}
+                <p><span className="font-medium">{dialerCall.direction === 'in' ? 'Received by:' : 'Placed by:'}</span> {dialerCall.officer_details?.username || '—'}</p>
+              </div>
+              <p className="mt-2 text-xs text-emerald-800">
+                Time, duration and number are locked to what the dialer recorded. Add the outcome and your notes.
+              </p>
+            </div>
+          )}
           {fullLoanDetails && (
             <div className="bg-blue-50 p-4 rounded-lg">
               <p className="text-sm text-blue-800">
@@ -297,7 +354,8 @@ export default function CreateCallLogModal({
                 type="datetime-local"
                 value={formData.call_time}
                 onChange={(e) => setFormData(prev => ({ ...prev, call_time: e.target.value }))}
-                className="w-full px-3 py-2 border border-gray-300 rounded-md"
+                readOnly={fromDialer}
+                className={`w-full px-3 py-2 border border-gray-300 rounded-md ${fromDialer ? 'bg-gray-100 text-gray-600' : ''}`}
               />
               {errors.call_time && <p className="mt-1 text-sm text-red-600">{errors.call_time}</p>}
             </div>
@@ -311,7 +369,8 @@ export default function CreateCallLogModal({
                 value={formData.duration_seconds}
                 onChange={(e) => setFormData(prev => ({ ...prev, duration_seconds: Number(e.target.value) }))}
                 min="0"
-                className="w-full px-3 py-2 border border-gray-300 rounded-md"
+                readOnly={fromDialer}
+                className={`w-full px-3 py-2 border border-gray-300 rounded-md ${fromDialer ? 'bg-gray-100 text-gray-600' : ''}`}
               />
               {errors.duration_seconds && <p className="mt-1 text-sm text-red-600">{errors.duration_seconds}</p>}
             </div>
@@ -327,7 +386,8 @@ export default function CreateCallLogModal({
                 value={formData.phone_number_used}
                 onChange={(e) => setFormData(prev => ({ ...prev, phone_number_used: e.target.value }))}
                 placeholder="e.g., 254712345678"
-                className="w-full px-3 py-2 border border-gray-300 rounded-md"
+                readOnly={fromDialer}
+                className={`w-full px-3 py-2 border border-gray-300 rounded-md ${fromDialer ? 'bg-gray-100 text-gray-600' : ''}`}
               />
             </div>
 
@@ -448,12 +508,18 @@ export default function CreateCallLogModal({
             )}
           </div>
 
+          {(errors.dialer_call || (errors as Record<string, unknown>).non_field_errors) ? (
+            <p className="text-sm text-red-600">
+              {String(errors.dialer_call || (errors as Record<string, unknown>).non_field_errors)}
+            </p>
+          ) : null}
+
           <div className="flex justify-end space-x-3 pt-4">
             <Button type="button" variant="outline" onClick={handleCloseAll} disabled={isSubmitting}>
               Cancel
             </Button>
             <Button type="submit" className="bg-blue-600 hover:bg-blue-700" disabled={isSubmitting}>
-              {isSubmitting ? 'Saving...' : formData.outcome === 'promise' ? 'Save & Continue' : 'Log Call'}
+              {isSubmitting ? 'Saving...' : formData.outcome === 'promise' ? 'Save & Continue' : fromDialer ? 'Save Call Log' : 'Log Call'}
             </Button>
           </div>
         </form>

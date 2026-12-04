@@ -171,6 +171,16 @@ export const getNavItemsWithSections = (userId?: number | null): Array<{ label: 
           icon: UserCheck,
         },
         {
+          label: "Call Center Analytics",
+          href: "/call_logs/analytics",
+          icon: BarChart,
+        },
+        {
+          label: "Phone Extensions",
+          href: "/call_logs/extensions",
+          icon: Settings,
+        },
+        {
           label: "follow_up Tasks",
           href: "/call_logs/follow_up",
           icon: ListTodo,

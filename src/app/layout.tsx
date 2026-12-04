@@ -8,6 +8,7 @@ import { AuthProvider } from '@/context/auth-context';
 import { ClientLayoutWrapper } from './client-layout-wrapper';
 import { PermissionProvider } from '@/context/permission-context'; // Add this import
 import { RouteGuard } from '@/components/auth/route-guard';
+import { TelephonyProvider } from '@/components/telephony/TelephonyProvider';
 
 const inter = Inter({
     subsets: ["latin"],
@@ -38,9 +39,11 @@ export default function RootLayout({
               
               <PermissionProvider>
                 <RouteGuard>
+                <TelephonyProvider>
                 <ClientLayoutWrapper>
                   {children}
                 </ClientLayoutWrapper>
+                </TelephonyProvider>
                  </RouteGuard>
               </PermissionProvider>
              

@@ -41,6 +41,8 @@ export const routePermissions: Record<string, PermissionRequirement> = {
   '/call_logs/all': 'can_view_all_call_logs',
   '/call_logs/my_calls': 'can_view_mycall_logs',
   '/call_logs/follow_up': 'can_view_followup_page',
+  '/call_logs/analytics': 'can_view_call_analytics',
+  '/call_logs/extensions': ['view_officersipextension', 'change_officersipextension'],
 
   // Payment reminders
   '/payment-reminders': 'view_paymentreminder',
@@ -82,6 +84,8 @@ export const navItemPermissions: Record<string, PermissionRequirement> = {
   'Escalation Requests': ESCALATION_PORTAL_ACCESS,
   'All Calls': 'can_view_all_call_logs',
   'My Calls': 'can_view_mycall_logs',
+  'Call Center Analytics': 'can_view_call_analytics',
+  'Phone Extensions': ['view_officersipextension', 'change_officersipextension'],
   'follow_up Tasks': 'can_view_followup_page',
   'All Reminders': 'view_paymentreminder',
   'All Repayments': 'can_view_all_repayments',
